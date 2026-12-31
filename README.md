@@ -1,1 +1,3 @@
-<img src="./banner-rangga.svg" width="100%" alt="Rangga. Building AI agents">
+<picture><source media="(prefers-color-scheme: light)" srcset="./assets/banner-light.svg"><img src="./assets/banner-dark.svg" width="100%" alt="Rangga. Building AI agents"></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="./assets/about-light.svg"><img src="./assets/about-dark.svg" width="100%" alt="One year with Claude, from vibe coding to agentic engineering. I plan the work, direct AI agents, then review and ship the result."></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.svg"><img src="./assets/activity-dark.svg" width="100%" alt="GitHub activity"></picture>
