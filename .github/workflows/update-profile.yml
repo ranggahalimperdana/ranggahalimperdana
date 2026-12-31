@@ -1,0 +1,37 @@
+name: Update profile
+
+on:
+  schedule:
+    - cron: "17 22 * * *" # tiap hari 05.17 WIB
+  push: # langsung jalan begitu isinya diubah
+    branches: [master]
+    paths:
+      - about.txt
+      - projects.txt
+      - build_profile.py
+      - glyphs.json
+      - .github/workflows/update-profile.yml
+  workflow_dispatch: # bisa dijalankan manual dari tab Actions
+
+permissions:
+  contents: write
+
+concurrency: update-profile
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Gambar ulang profil
+        run: python3 build_profile.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Simpan kalau ada perubahan
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A assets README.md
+          git diff --cached --quiet || (git commit -m "Update profile" && git push)
