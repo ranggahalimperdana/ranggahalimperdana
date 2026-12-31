@@ -7,9 +7,10 @@ Yang boleh kamu ubah:
 Dijalankan GitHub Actions, tanpa library tambahan.
 Huruf: Geist (SIL Open Font License 1.1), disimpan sebagai bentuk di glyphs.json.
 """
-import json, math, os, re, urllib.request
+import json, math, os, unicodedata, urllib.request
 from html import escape
 from pathlib import Path
+from urllib.parse import urlsplit
 
 NAMA, TAGLINE = "Rangga", "Building AI agents"
 SINI = Path(__file__).parent
@@ -28,8 +29,8 @@ n = lambda v: f"{v:.2f}".rstrip("0").rstrip(".")
 def ambil_data():
     q = """query($u:String!){user(login:$u){repositories(privacy:PUBLIC,ownerAffiliations:OWNER){totalCount}
     contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{contributionCount}}}}}}"""
-    req = urllib.request.Request(
-        os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"),
+    req = urllib.request.Request(          # alamatnya dikunci, supaya token tidak bisa terkirim ke tempat lain
+        "https://api.github.com/graphql",
         json.dumps({"query": q, "variables": {"u": os.environ["GITHUB_REPOSITORY_OWNER"]}}).encode(),
         {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"], "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -38,21 +39,35 @@ def ambil_data():
         raise SystemExit(f"GitHub API error: {d['errors']}")
     u = d["data"]["user"]
     k = u["contributionsCollection"]["contributionCalendar"]
-    return {"repo": u["repositories"]["totalCount"], "total": k["totalContributions"],
-            "minggu": [sum(h["contributionCount"] for h in m["contributionDays"]) for m in k["weeks"]]}
+    return {"repo": int(u["repositories"]["totalCount"]), "total": int(k["totalContributions"]),
+            "minggu": [sum(int(h["contributionCount"]) for h in m["contributionDays"]) for m in k["weeks"]]}
 
-def baca(nama):
+def bersih(s, maks):
+    """Buang karakter kontrol dan karakter tak terlihat, lalu batasi panjangnya."""
+    return "".join(c for c in s if unicodedata.category(c)[0] != "C")[:maks].strip()
+
+def baca(nama, baris):
     f = SINI / nama
-    return [b.strip() for b in f.read_text(encoding="utf-8").splitlines() if b.strip() and not b.startswith("#")] if f.exists() else []
+    isi = f.read_text(encoding="utf-8", errors="replace").splitlines() if f.exists() else []
+    return [b for b in (bersih(x, 700) for x in isi if not x.lstrip().startswith("#")) if b][:baris]
+
+def link_aman(s):
+    """Hanya https biasa: tanpa javascript:, tanpa nama pengguna (google.com@jahat.com), tanpa tanda kutip atau kurung."""
+    try:
+        u = urlsplit(s)
+        return (u.scheme == "https" and bool(u.hostname) and "." in u.hostname and "@" not in u.netloc
+                and len(s) <= 400 and not any(c.isspace() or c in "\"'<>`\\" for c in s))
+    except ValueError:
+        return False
 
 def baca_proyek():
     hasil = []
-    for b in baca("projects.txt"):
+    for b in baca("projects.txt", 12):
         p = [x.strip() for x in b.split("|")]
-        if len(p) != 3 or not re.match(r"https?://\S+$", p[2]):
-            print(f"Dilewati, formatnya harus 'Nama | Keterangan | https://link': {b}")
+        if len(p) != 3 or not p[0] or not link_aman(p[2]):
+            print("Satu baris dilewati, formatnya harus: Nama | Keterangan | https://link")
             continue
-        hasil.append(p)
+        hasil.append((p[0][:80], p[1][:120], p[2]))
     return hasil
 
 
@@ -123,7 +138,7 @@ def tentang(c, baris):
     return svg(112 + letak[-1][2] * tinggi, s, " ".join(baris))
 
 def proyek(c, no, nama, ket, link):
-    tampil = pas(re.sub(r"^https?://(www\.)?", "", link).rstrip("/"), 21, "teks", 270)
+    tampil = pas(link.removeprefix("https://").removeprefix("www.").rstrip("/")[:80], 21, "teks", 270)
     xl = L - 36
     s = garis(c) + teks("Live projects", 0, 55, 21, "teks", c["abu"]) if no == 1 else garis(c, K1)
     s += teks(pas(nama, 27, "tebal", K2 - K1 - 24, -.02), K1, 56, 27, "tebal", c["tinta"], -.02)
@@ -153,7 +168,7 @@ def main(d):
         g = (f'<picture><source media="(prefers-color-scheme: light)" srcset="./assets/{nama}-light.svg">'
              f'<img src="./assets/{nama}-dark.svg" width="100%" alt="{escape(alt, quote=True)}"></picture>')
         md.append(f'<a href="{escape(link, quote=True)}">{g}</a>' if link else g)
-    ab, pr = baca("about.txt"), baca_proyek()
+    ab, pr = [b[:300] for b in baca("about.txt", 4)], baca_proyek()
     tambah("banner", f"{NAMA}. {TAGLINE}", banner, d)
     if ab:
         tambah("about", " ".join(ab), tentang, ab)
