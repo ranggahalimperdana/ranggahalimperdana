@@ -1,0 +1,2 @@
+One year with Claude, from vibe coding to agentic engineering.
+I plan the work, direct AI agents, then review and ship the result.

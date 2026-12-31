@@ -1,0 +1,167 @@
+"""Gambar ulang profil GitHub: banner, deskripsi, daftar proyek, dan statistik.
+
+Yang boleh kamu ubah:
+  about.txt     deskripsi. Baris pertama putih, baris kedua abu-abu.
+  projects.txt  satu baris satu proyek:  Nama | Keterangan | https://link
+
+Dijalankan GitHub Actions, tanpa library tambahan.
+Huruf: Geist (SIL Open Font License 1.1), disimpan sebagai bentuk di glyphs.json.
+"""
+import json, math, os, re, urllib.request
+from html import escape
+from pathlib import Path
+
+NAMA, TAGLINE = "Rangga", "Building AI agents"
+SINI = Path(__file__).parent
+ASET = SINI / "assets"
+HURUF = json.loads((SINI / "glyphs.json").read_text(encoding="utf-8"))
+L = 1200                                   # lebar semua gambar
+K1, K2, K3 = 330, 620, 910                 # garis kolom, dipakai daftar proyek dan statistik
+TEMA = {                                   # warna untuk GitHub mode gelap dan terang
+    "dark": dict(tinta="#f0f3f6", abu="#8b929e", garis="#2a3038", titik="#333a44", merah="#ff4a4f", gradasi=("#5d646f", "#e8ebef", "#ff8b8d")),
+    "light": dict(tinta="#16181d", abu="#656d76", garis="#d8dee4", titik="#cdd4dc", merah="#e0262d", gradasi=("#b4bbc5", "#3a404a", "#e4686c")),
+}
+n = lambda v: f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+# ---------- data ----------
+def ambil_data():
+    q = """query($u:String!){user(login:$u){repositories(privacy:PUBLIC,ownerAffiliations:OWNER){totalCount}
+    contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{contributionCount}}}}}}"""
+    req = urllib.request.Request(
+        os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"),
+        json.dumps({"query": q, "variables": {"u": os.environ["GITHUB_REPOSITORY_OWNER"]}}).encode(),
+        {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        d = json.load(r)
+    if d.get("errors"):
+        raise SystemExit(f"GitHub API error: {d['errors']}")
+    u = d["data"]["user"]
+    k = u["contributionsCollection"]["contributionCalendar"]
+    return {"repo": u["repositories"]["totalCount"], "total": k["totalContributions"],
+            "minggu": [sum(h["contributionCount"] for h in m["contributionDays"]) for m in k["weeks"]]}
+
+def baca(nama):
+    f = SINI / nama
+    return [b.strip() for b in f.read_text(encoding="utf-8").splitlines() if b.strip() and not b.startswith("#")] if f.exists() else []
+
+def baca_proyek():
+    hasil = []
+    for b in baca("projects.txt"):
+        p = [x.strip() for x in b.split("|")]
+        if len(p) != 3 or not re.match(r"https?://\S+$", p[2]):
+            print(f"Dilewati, formatnya harus 'Nama | Keterangan | https://link': {b}")
+            continue
+        hasil.append(p)
+    return hasil
+
+
+# ---------- huruf ----------
+def ukur(s, z, f, jarak=0):
+    g, k = HURUF[f]["g"], HURUF[f]["k"]
+    return sum(g.get(c, g["?"])[0] + k.get(s[i:i + 2], 0) for i, c in enumerate(s)) * z / 1000 + len(s) * jarak * z
+
+def teks(s, x, y, z, f="teks", warna="#000", jarak=0, rata="kiri"):
+    g, k = HURUF[f]["g"], HURUF[f]["k"]
+    lebar = ukur(s, z, f, jarak) - jarak * z
+    x -= {"kiri": 0, "kanan": lebar, "tengah": lebar / 2}[rata]
+    hasil, geser = "", 0
+    for i, c in enumerate(s):
+        maju, d = g.get(c, g["?"])
+        if d:
+            hasil += f'<path transform="translate({n(geser)})" d="{d}"/>'
+        geser += maju + k.get(s[i:i + 2], 0) + jarak * 1000
+    return f'<g fill="{warna}" transform="translate({n(x)} {n(y)}) scale({z / 1000:.5f})">{hasil}</g>'
+
+def pas(s, z, f, maks, jarak=0):
+    if ukur(s, z, f, jarak) <= maks:
+        return s
+    while s and ukur(s + "…", z, f, jarak) > maks:
+        s = s[:-1]
+    return s.rstrip(" .,-/") + "…"
+
+
+# ---------- bentuk ----------
+GAYA = """.b{transform-box:fill-box;transform-origin:center;animation:t .9s cubic-bezier(.2,.9,.25,1) both,n 3.6s ease-in-out infinite alternate}
+@keyframes t{from{transform:scaleY(.2)}}@keyframes n{to{transform:scaleY(.8)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}"""
+
+def svg(t, isi, label):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {L} {t}" width="{L}" height="{t}" role="img" aria-label="{escape(label, quote=True)}">'
+            f'<style>{GAYA}</style>{isi}</svg>')
+
+def garis(c, x=0):
+    return f'<path d="M{x} 1H{L}" stroke="{c["garis"]}" stroke-width="2"/>'
+
+def banner(c, d):
+    z, j, y = 150, -.05, 148
+    x = ukur(NAMA, z, "judul", j) - 11
+    g1, g2, g3 = c["gradasi"]
+    s = (f'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="{K2}" x2="{L}" y1="0" y2="0"><stop stop-color="{g1}"/><stop offset=".45" stop-color="{g2}"/>'
+         f'<stop offset=".75" stop-color="{g3}"/><stop offset="1" stop-color="{c["merah"]}"/></linearGradient></defs>')
+    s += teks(NAMA, -11, y, z, "judul", c["tinta"], j) + f'<circle cx="{n(x + 20)}" cy="{y - 10.4}" r="10.4" fill="{c["merah"]}"/>'
+    m, w, cy = d["minggu"], 5, 98
+    p, puncak = (L - K2 - w) / (len(m) - 1), max(max(m), 1)
+    for i, v in enumerate(m):
+        h = max(w, 176 * math.sqrt(v / puncak))
+        gerak = f' class="b" style="animation-delay:{i * .018:.2f}s,{1.4 + (i * 37 % 53) / 53 * 2:.2f}s"' if v else ""
+        s += f'<rect{gerak} x="{n(K2 + i * p)}" y="{n(cy - h / 2)}" width="{w}" height="{n(h)}" rx="{w / 2}" fill="{"url(#g)" if v else c["titik"]}"/>'
+    a = f"{d['total']:,} contributions in the past year"
+    s += teks(TAGLINE, 0, 226, 27, "teks", c["abu"], -.01) + teks(a, L, 226, 21, "teks", c["abu"], 0, "kanan")
+    return svg(284, s, f"{NAMA}. {TAGLINE}. {a}")
+
+def tentang(c, baris):
+    z, j, tinggi, spasi = 35, -.022, 50, ukur(" ", 35, "tebal", -.022)
+    letak, x, k = [], 0, 0
+    for i, kal in enumerate(baris):
+        for kata in kal.split():
+            l = ukur(kata, z, "tebal", j)
+            if x and x + l > L - 20:
+                x, k = 0, k + 1
+            letak.append((kata, x, k, i)); x += l + spasi
+    s = "".join(teks(t, px, 42 + k * tinggi, z, "tebal", c["tinta"] if i == 0 else c["abu"], j) for t, px, k, i in letak)
+    return svg(112 + letak[-1][2] * tinggi, s, " ".join(baris))
+
+def proyek(c, no, nama, ket, link):
+    tampil = pas(re.sub(r"^https?://(www\.)?", "", link).rstrip("/"), 21, "teks", 270)
+    xl = L - 36
+    s = garis(c) + teks("Live projects", 0, 55, 21, "teks", c["abu"]) if no == 1 else garis(c, K1)
+    s += teks(pas(nama, 27, "tebal", K2 - K1 - 24, -.02), K1, 56, 27, "tebal", c["tinta"], -.02)
+    s += teks(pas(ket, 21, "teks", xl - ukur(tampil, 21, "teks") - K2 - 32), K2, 55, 21, "teks", c["abu"])
+    s += teks(tampil, xl, 55, 21, "teks", c["tinta"], 0, "kanan")
+    s += f'<path d="M{L - 15} 55l13 -13m-11 0h11v11" fill="none" stroke="{c["merah"]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    return svg(90, s, f"{nama}. {ket}")
+
+def aktivitas(c, d):
+    m = d["minggu"]
+    s = garis(c) + teks("Activity", 0, 63, 21, "teks", c["abu"])
+    for x, v, a in ((K1, d["repo"], "public repos"), (K2, sum(1 for i in m if i), "active weeks"), (K3, max(m), "best week")):
+        s += teks(str(v), x - 2, 64, 46, "judul", c["merah"] if x == K3 else c["tinta"], -.045)
+        s += teks(a, x + ukur(str(v), 46, "judul", -.045) + 10, 63, 21, "teks", c["abu"])
+    return svg(92, s, "GitHub activity")
+
+
+# ---------- tulis file ----------
+def main(d):
+    ASET.mkdir(exist_ok=True)
+    for f in ASET.glob("*.svg"):
+        f.unlink()
+    md = []
+    def tambah(nama, alt, buat, *isi, link=None):
+        for tema, c in TEMA.items():
+            (ASET / f"{nama}-{tema}.svg").write_text(buat(c, *isi), encoding="utf-8")
+        g = (f'<picture><source media="(prefers-color-scheme: light)" srcset="./assets/{nama}-light.svg">'
+             f'<img src="./assets/{nama}-dark.svg" width="100%" alt="{escape(alt, quote=True)}"></picture>')
+        md.append(f'<a href="{escape(link, quote=True)}">{g}</a>' if link else g)
+    ab, pr = baca("about.txt"), baca_proyek()
+    tambah("banner", f"{NAMA}. {TAGLINE}", banner, d)
+    if ab:
+        tambah("about", " ".join(ab), tentang, ab)
+    for i, p in enumerate(pr, 1):
+        tambah(f"project-{i}", f"{p[0]}. {p[1]}", proyek, i, *p, link=p[2])
+    tambah("activity", "GitHub activity", aktivitas, d)
+    (SINI / "README.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print(f"{d['total']} kontribusi, {len(pr)} proyek")
+
+if __name__ == "__main__":
+    main(ambil_data())
