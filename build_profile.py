@@ -8,6 +8,7 @@ Dijalankan GitHub Actions, tanpa library tambahan.
 Huruf: Geist (SIL Open Font License 1.1), disimpan sebagai bentuk di glyphs.json.
 """
 import json, math, os, unicodedata, urllib.request
+from datetime import date
 from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,8 +28,8 @@ n = lambda v: f"{v:.2f}".rstrip("0").rstrip(".")
 
 # ---------- data ----------
 def ambil_data():
-    q = """query($u:String!){user(login:$u){repositories(privacy:PUBLIC,ownerAffiliations:OWNER){totalCount}
-    contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{contributionCount}}}}}}"""
+    q = """query($u:String!){user(login:$u){createdAt repositories(privacy:PUBLIC,ownerAffiliations:OWNER){totalCount}
+    contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}}}}"""
     req = urllib.request.Request(          # alamatnya dikunci, supaya token tidak bisa terkirim ke tempat lain
         "https://api.github.com/graphql",
         json.dumps({"query": q, "variables": {"u": os.environ["GITHUB_REPOSITORY_OWNER"]}}).encode(),
@@ -39,8 +40,16 @@ def ambil_data():
         raise SystemExit(f"GitHub API error: {d['errors']}")
     u = d["data"]["user"]
     k = u["contributionsCollection"]["contributionCalendar"]
-    return {"repo": int(u["repositories"]["totalCount"]), "total": int(k["totalContributions"]),
-            "minggu": [sum(int(h["contributionCount"]) for h in m["contributionDays"]) for m in k["weeks"]]}
+    # semua isi dipaksa jadi angka dan tanggal, jadi teks asing dari luar tidak bisa ikut masuk ke gambar
+    minggu = [[(date.fromisoformat(h["date"]), int(h["contributionCount"])) for h in m["contributionDays"]] for m in k["weeks"]]
+    return ringkas(int(u["repositories"]["totalCount"]), int(k["totalContributions"]), minggu, date.fromisoformat(u["createdAt"][:10]).year)
+
+def ringkas(repo, total, minggu, gabung):
+    hari = sorted(h for m in minggu for h in m)
+    per_hari = [sum(j for t, j in hari if t.weekday() == w) for w in range(7)]
+    return {"repo": repo, "total": total, "gabung": gabung, "minggu": [sum(j for _, j in m) for m in minggu],
+            "baru": sum(j for _, j in hari[-90:]),
+            "ramai": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[per_hari.index(max(per_hari))]}
 
 def bersih(s, maks):
     """Buang karakter kontrol dan karakter tak terlihat, lalu batasi panjangnya."""
@@ -149,11 +158,14 @@ def proyek(c, no, nama, ket, link):
 
 def aktivitas(c, d):
     m = d["minggu"]
-    s = garis(c) + teks("Activity", 0, 63, 21, "teks", c["abu"])
-    for x, v, a in ((K1, d["repo"], "public repos"), (K2, sum(1 for i in m if i), "active weeks"), (K3, max(m), "best week")):
-        s += teks(str(v), x - 2, 64, 46, "judul", c["merah"] if x == K3 else c["tinta"], -.045)
-        s += teks(a, x + ukur(str(v), 46, "judul", -.045) + 10, 63, 21, "teks", c["abu"])
-    return svg(92, s, "GitHub activity")
+    baris = (((d["repo"], "public repos"), (sum(1 for i in m if i), "active weeks"), (max(m), "best week")),
+             ((d["baru"], "last 90 days"), (d["ramai"], "most active day"), (d["gabung"], "joined GitHub")))
+    s = garis(c) + teks("Activity", 0, 63, 21, "teks", c["abu"]) + f'<g transform="translate(0 92)">{garis(c, K1)}</g>'
+    for i, isi in enumerate(baris):
+        for x, (v, a) in zip((K1, K2, K3), isi):
+            s += teks(str(v), x - 2, 64 + i * 92, 46, "judul", c["merah"] if a == "best week" else c["tinta"], -.045)
+            s += teks(a, x + ukur(str(v), 46, "judul", -.045) + 10, 63 + i * 92, 21, "teks", c["abu"])
+    return svg(184, s, "GitHub activity")
 
 
 # ---------- tulis file ----------
