@@ -97,6 +97,31 @@ def teks(s, x, y, z, f="teks", warna="#000", jarak=0, rata="kiri"):
         geser += maju + k.get(s[i:i + 2], 0) + jarak * 1000
     return f'<g fill="{warna}" transform="translate({n(x)} {n(y)}) scale({z / 1000:.5f})">{hasil}</g>'
 
+def teks_naik(s, x, y, z, f, warna, jarak, mulai, jeda):
+    """Huruf muncul satu per satu dari bawah garis."""
+    g, k, hasil, geser = HURUF[f]["g"], HURUF[f]["k"], "", 0
+    for i, c in enumerate(s):
+        maju, d = g.get(c, g["?"])
+        if d:
+            hasil += f'<g transform="translate({n(geser)})"><path class="naik" style="animation-delay:{mulai + i * jeda:.2f}s" d="{d}"/></g>'
+        geser += maju + k.get(s[i:i + 2], 0) + jarak * 1000
+    return f'<g fill="{warna}" transform="translate({n(x)} {n(y)}) scale({z / 1000:.5f})">{hasil}</g>'
+
+def angka(s, x, y, z, f, warna, jarak, mulai):
+    """Tiap angka berputar seperti penghitung sampai berhenti di nilainya. Huruf biasa naik sekali."""
+    g, k, hasil, geser = HURUF[f]["g"], HURUF[f]["k"], "", 0
+    for i, c in enumerate(s):
+        maju, d = g.get(c, g["?"])
+        isi = f'<path d="{d}"/>'
+        if c.isdigit():
+            for m in range(1, 6):          # angka sebelumnya ditumpuk di bawah, lalu ikut berputar lewat
+                m_maju, m_d = g[str((int(c) - m) % 10)]
+                isi += f'<path transform="translate({n((maju - m_maju) / 2)} {m * 1000})" d="{m_d}"/>'
+        kelas = "putar" if c.isdigit() else "naik"
+        hasil += f'<g transform="translate({n(geser)})"><g class="{kelas}" style="animation-delay:{mulai + i * .09:.2f}s">{isi}</g></g>'
+        geser += maju + k.get(s[i:i + 2], 0) + jarak * 1000
+    return f'<g fill="{warna}" transform="translate({n(x)} {n(y)}) scale({z / 1000:.5f})">{hasil}</g>'
+
 def pas(s, z, f, maks, jarak=0):
     if ukur(s, z, f, jarak) <= maks:
         return s
@@ -106,16 +131,36 @@ def pas(s, z, f, maks, jarak=0):
 
 
 # ---------- bentuk ----------
-GAYA = """.b{transform-box:fill-box;transform-origin:center;animation:t .9s cubic-bezier(.2,.9,.25,1) both,n 3.6s ease-in-out infinite alternate}
-@keyframes t{from{transform:scaleY(.2)}}@keyframes n{to{transform:scaleY(.8)}}
+GAYA = """.b,.titik{transform-box:fill-box;transform-origin:center}
+.b{animation:tumbuh .9s cubic-bezier(.2,.9,.25,1) both,ombak 3s ease-in-out infinite}
+.titik{animation:muncul .6s cubic-bezier(.3,1.7,.5,1) .6s both,detak 3s ease-in-out 2s infinite}
+.naik{animation:naik .8s cubic-bezier(.2,.85,.2,1) both}
+.putar{animation:putar 1.5s cubic-bezier(.15,.85,.2,1) both}
+.pudar{animation:pudar .7s ease-out both}
+.garis{animation:garis 1s cubic-bezier(.3,.8,.2,1) both}
+@keyframes tumbuh{from{transform:scaleY(.06)}}
+@keyframes ombak{0%,60%,100%{transform:scaleY(1)}30%{transform:scaleY(.62)}}
+@keyframes muncul{from{transform:scale(0)}}
+@keyframes detak{0%,24%,100%{transform:scale(1)}12%{transform:scale(1.22)}}
+@keyframes naik{from{transform:translateY(1150px)}}
+@keyframes putar{from{transform:translateY(-6000px)}}
+@keyframes pudar{from{opacity:0;transform:translateY(12px)}}
+@keyframes garis{from{transform:scaleX(0)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}"""
+
+def pudar(isi, mulai):
+    return f'<g class="pudar" style="animation-delay:{mulai:.2f}s">{isi}</g>'
+
+def jendela(nama, x, y, w, t, isi):
+    """Isi cuma terlihat di dalam kotak ini, jadi huruf tampak keluar dari balik garis."""
+    return f'<clipPath id="{nama}"><rect x="{n(x)}" y="{n(y)}" width="{n(w)}" height="{n(t)}"/></clipPath><g clip-path="url(#{nama})">{isi}</g>'
 
 def svg(t, isi, label):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {L} {t}" width="{L}" height="{t}" role="img" aria-label="{escape(label, quote=True)}">'
             f'<style>{GAYA}</style>{isi}</svg>')
 
 def garis(c, x=0):
-    return f'<path d="M{x} 1H{L}" stroke="{c["garis"]}" stroke-width="2"/>'
+    return f'<path class="garis" style="transform-origin:{x}px 1px" d="M{x} 1H{L}" stroke="{c["garis"]}" stroke-width="2"/>'
 
 def banner(c, d):
     z, j, y = 150, -.05, 148
@@ -123,15 +168,15 @@ def banner(c, d):
     g1, g2, g3 = c["gradasi"]
     s = (f'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="{K2}" x2="{L}" y1="0" y2="0"><stop stop-color="{g1}"/><stop offset=".45" stop-color="{g2}"/>'
          f'<stop offset=".75" stop-color="{g3}"/><stop offset="1" stop-color="{c["merah"]}"/></linearGradient></defs>')
-    s += teks(NAMA, -11, y, z, "judul", c["tinta"], j) + f'<circle cx="{n(x + 20)}" cy="{y - 10.4}" r="10.4" fill="{c["merah"]}"/>'
+    s += jendela("nama", -14, 24, K2 - 20, 164, teks_naik(NAMA, -11, y, z, "judul", c["tinta"], j, .05, .06)) + f'<circle class="titik" cx="{n(x + 20)}" cy="{y - 10.4}" r="10.4" fill="{c["merah"]}"/>'
     m, w, cy = d["minggu"], 5, 98
     p, puncak = (L - K2 - w) / (len(m) - 1), max(max(m), 1)
     for i, v in enumerate(m):
         h = max(w, 176 * math.sqrt(v / puncak))
-        gerak = f' class="b" style="animation-delay:{i * .018:.2f}s,{1.4 + (i * 37 % 53) / 53 * 2:.2f}s"' if v else ""
+        gerak = f' class="b" style="animation-delay:{.2 + i * .018:.2f}s,{2 + i * .05:.2f}s"' if v else ""
         s += f'<rect{gerak} x="{n(K2 + i * p)}" y="{n(cy - h / 2)}" width="{w}" height="{n(h)}" rx="{w / 2}" fill="{"url(#g)" if v else c["titik"]}"/>'
     a = f"{d['total']:,} contributions in the past year"
-    s += teks(TAGLINE, 0, 226, 27, "teks", c["abu"], -.01) + teks(a, L, 226, 21, "teks", c["abu"], 0, "kanan")
+    s += pudar(teks(TAGLINE, 0, 226, 27, "teks", c["abu"], -.01), .6) + pudar(teks(a, L, 226, 21, "teks", c["abu"], 0, "kanan"), 1)
     return svg(284, s, f"{NAMA}. {TAGLINE}. {a}")
 
 def tentang(c, baris):
@@ -143,28 +188,29 @@ def tentang(c, baris):
             if x and x + l > L - 20:
                 x, k = 0, k + 1
             letak.append((kata, x, k, i)); x += l + spasi
-    s = "".join(teks(t, px, 42 + k * tinggi, z, "tebal", c["tinta"] if i == 0 else c["abu"], j) for t, px, k, i in letak)
+    s = "".join(pudar(teks(t, px, 42 + k * tinggi, z, "tebal", c["tinta"] if i == 0 else c["abu"], j), .7 + u * .045) for u, (t, px, k, i) in enumerate(letak))
     return svg(112 + letak[-1][2] * tinggi, s, " ".join(baris))
 
 def proyek(c, no, nama, ket, link):
     tampil = pas(link.removeprefix("https://").removeprefix("www.").rstrip("/")[:80], 21, "teks", 270)
     xl = L - 36
-    s = garis(c) + teks("Live projects", 0, 55, 21, "teks", c["abu"]) if no == 1 else garis(c, K1)
+    s = teks("Live projects", 0, 55, 21, "teks", c["abu"]) if no == 1 else ""
     s += teks(pas(nama, 27, "tebal", K2 - K1 - 24, -.02), K1, 56, 27, "tebal", c["tinta"], -.02)
     s += teks(pas(ket, 21, "teks", xl - ukur(tampil, 21, "teks") - K2 - 32), K2, 55, 21, "teks", c["abu"])
     s += teks(tampil, xl, 55, 21, "teks", c["tinta"], 0, "kanan")
     s += f'<path d="M{L - 15} 55l13 -13m-11 0h11v11" fill="none" stroke="{c["merah"]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
-    return svg(90, s, f"{nama}. {ket}")
+    return svg(90, garis(c, 0 if no == 1 else K1) + pudar(s, 1.1 + no * .12), f"{nama}. {ket}")
 
 def aktivitas(c, d):
     m = d["minggu"]
     baris = (((d["repo"], "public repos"), (sum(1 for i in m if i), "active weeks"), (max(m), "best week")),
              ((d["baru"], "last 90 days"), (d["ramai"], "most active day"), (d["gabung"], "joined GitHub")))
-    s = garis(c) + teks("Activity", 0, 63, 21, "teks", c["abu"]) + f'<g transform="translate(0 92)">{garis(c, K1)}</g>'
+    s = garis(c) + pudar(teks("Activity", 0, 63, 21, "teks", c["abu"]), 1.1) + f'<g transform="translate(0 92)">{garis(c, K1)}</g>'
     for i, isi in enumerate(baris):
-        for x, (v, a) in zip((K1, K2, K3), isi):
-            s += teks(str(v), x - 2, 64 + i * 92, 46, "judul", c["merah"] if a == "best week" else c["tinta"], -.045)
-            s += teks(a, x + ukur(str(v), 46, "judul", -.045) + 10, 63 + i * 92, 21, "teks", c["abu"])
+        for j, (x, (v, a)) in enumerate(zip((K1, K2, K3), isi)):
+            y, w, t = 64 + i * 92, ukur(str(v), 46, "judul", -.045), 1.1 + i * .25 + j * .12
+            s += jendela(f"a{i}{j}", x - 6, y - 37, w + 10, 41, angka(str(v), x - 2, y, 46, "judul", c["merah"] if a == "best week" else c["tinta"], -.045, t))
+            s += pudar(teks(a, x + w + 10, y - 1, 21, "teks", c["abu"]), t + .35)
     return svg(184, s, "GitHub activity")
 
 
