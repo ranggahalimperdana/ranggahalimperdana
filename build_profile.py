@@ -17,12 +17,16 @@ NAMA, TAGLINE = "Rangga", "Building AI agents"
 SINI = Path(__file__).parent
 ASET = SINI / "assets"
 HURUF = json.loads((SINI / "glyphs.json").read_text(encoding="utf-8"))
-L = 1200                                   # lebar semua gambar
+L, M = 1200, 600                           # lebar gambar untuk laptop, dan untuk layar kecil
+LAYAR_KECIL = "(max-width: 900px)"         # di bawah ini kolom README sempit, jadi dipakai susunan HP
 K1, K2, K3 = 330, 620, 910                 # garis kolom, dipakai daftar proyek dan statistik
 TEMA = {                                   # warna untuk GitHub mode gelap dan terang
     "dark": dict(tinta="#f0f3f6", abu="#8b929e", garis="#2a3038", titik="#333a44", merah="#ff4a4f", gradasi=("#5d646f", "#e8ebef", "#ff8b8d")),
     "light": dict(tinta="#16181d", abu="#656d76", garis="#d8dee4", titik="#cdd4dc", merah="#e0262d", gradasi=("#b4bbc5", "#3a404a", "#e4686c")),
 }
+# Gambar HP memilih warnanya sendiri lewat CSS. Jangan digabung dengan prefers-color-scheme di README:
+# GitHub menulis ulang aturan itu untuk akun yang temanya dikunci, dan syarat lebar layarnya ikut hilang.
+WARNA_HP = {k: tuple(f"var(--g{i})" for i in range(len(v))) if isinstance(v, tuple) else f"var(--{k})" for k, v in TEMA["dark"].items()}
 n = lambda v: f"{v:.2f}".rstrip("0").rstrip(".")
 
 
@@ -155,41 +159,65 @@ def jendela(nama, x, y, w, t, isi):
     """Isi cuma terlihat di dalam kotak ini, jadi huruf tampak keluar dari balik garis."""
     return f'<clipPath id="{nama}"><rect x="{n(x)}" y="{n(y)}" width="{n(w)}" height="{n(t)}"/></clipPath><g clip-path="url(#{nama})">{isi}</g>'
 
-def svg(t, isi, label):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {L} {t}" width="{L}" height="{t}" role="img" aria-label="{escape(label, quote=True)}">'
-            f'<style>{GAYA}</style>{isi}</svg>')
+def palet(tema):
+    return ":root{" + "".join("".join(f"--g{i}:{w};" for i, w in enumerate(v)) if isinstance(v, tuple) else f"--{k}:{v};" for k, v in TEMA[tema].items()) + "}"
 
-def garis(c, x=0):
-    return f'<path class="garis" style="transform-origin:{x}px 1px" d="M{x} 1H{L}" stroke="{c["garis"]}" stroke-width="2"/>'
+GAYA_HP = GAYA + palet("dark") + "@media (prefers-color-scheme:light){" + palet("light") + "}"
+
+def svg(t, isi, label, atas=0, lebar=L):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {atas} {lebar} {t - atas}" width="{lebar}" height="{t - atas}" role="img" aria-label="{escape(label, quote=True)}">'
+            f'<style>{GAYA if lebar == L else GAYA_HP}</style>{isi}</svg>')
+
+def garis(c, x=0, lebar=L):
+    return f'<path class="garis" style="transform-origin:{x}px 1px" d="M{x} 1H{lebar}" stroke="{c["garis"]}" stroke-width="2"/>'
+
+def turun(y, isi):
+    return f'<g transform="translate(0 {y})">{isi}</g>'
+
+def gelombang(c, m, x0, x1, cy, tinggi, w):
+    """Satu batang untuk tiap minggu. Hasilnya (warna gradasi, batang)."""
+    g1, g2, g3 = c["gradasi"]
+    warna = (f'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="{x0}" x2="{x1}" y1="0" y2="0"><stop stop-color="{g1}"/><stop offset=".45" stop-color="{g2}"/>'
+             f'<stop offset=".75" stop-color="{g3}"/><stop offset="1" stop-color="{c["merah"]}"/></linearGradient></defs>')
+    p, puncak, s = (x1 - x0 - w) / (len(m) - 1), max(max(m), 1), ""
+    for i, v in enumerate(m):
+        h = max(w, tinggi * math.sqrt(v / puncak))
+        gerak = f' class="b" style="animation-delay:{.2 + i * .018:.2f}s,{2 + i * .05:.2f}s"' if v else ""
+        s += f'<rect{gerak} x="{n(x0 + i * p)}" y="{n(cy - h / 2)}" width="{w}" height="{n(h)}" rx="{w / 2}" fill="{"url(#g)" if v else c["titik"]}"/>'
+    return warna, s
 
 def banner(c, d):
     z, j, y = 150, -.05, 148
     x = ukur(NAMA, z, "judul", j) - 11
-    g1, g2, g3 = c["gradasi"]
-    s = (f'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="{K2}" x2="{L}" y1="0" y2="0"><stop stop-color="{g1}"/><stop offset=".45" stop-color="{g2}"/>'
-         f'<stop offset=".75" stop-color="{g3}"/><stop offset="1" stop-color="{c["merah"]}"/></linearGradient></defs>')
+    s, batang = gelombang(c, d["minggu"], K2, L, 98, 176, 5)
     s += jendela("nama", -14, 24, K2 - 20, 164, teks_naik(NAMA, -11, y, z, "judul", c["tinta"], j, .05, .06)) + f'<circle class="titik" cx="{n(x + 20)}" cy="{y - 10.4}" r="10.4" fill="{c["merah"]}"/>'
-    m, w, cy = d["minggu"], 5, 98
-    p, puncak = (L - K2 - w) / (len(m) - 1), max(max(m), 1)
-    for i, v in enumerate(m):
-        h = max(w, 176 * math.sqrt(v / puncak))
-        gerak = f' class="b" style="animation-delay:{.2 + i * .018:.2f}s,{2 + i * .05:.2f}s"' if v else ""
-        s += f'<rect{gerak} x="{n(K2 + i * p)}" y="{n(cy - h / 2)}" width="{w}" height="{n(h)}" rx="{w / 2}" fill="{"url(#g)" if v else c["titik"]}"/>'
     a = f"{d['total']:,} contributions in the past year"
-    s += pudar(teks(TAGLINE, 0, 226, 27, "teks", c["abu"], -.01), .6) + pudar(teks(a, L, 226, 21, "teks", c["abu"], 0, "kanan"), 1)
+    s += batang + pudar(teks(TAGLINE, 0, 226, 27, "teks", c["abu"], -.01), .6) + pudar(teks(a, L, 226, 21, "teks", c["abu"], 0, "kanan"), 1)
     return svg(284, s, f"{NAMA}. {TAGLINE}. {a}")
 
-def tentang(c, baris):
-    z, j, tinggi, spasi = 35, -.022, 50, ukur(" ", 35, "tebal", -.022)
+def banner_hp(c, d):
+    z, j, y = 158, -.05, 126
+    x = ukur(NAMA, z, "judul", j) - 11.6
+    s, batang = gelombang(c, d["minggu"], 0, M, 304, 144, 6)
+    s += jendela("nama", -14, 0, M + 14, 168, teks_naik(NAMA, -11.6, y, z, "judul", c["tinta"], j, .05, .06)) + f'<circle class="titik" cx="{n(x + 21)}" cy="{y - 11}" r="11" fill="{c["merah"]}"/>'
+    a = f"{d['total']:,} contributions in the past year"
+    s += batang + pudar(teks(TAGLINE, 0, 206, 30, "teks", c["abu"], -.01), .6) + pudar(teks(a, 0, 420, 25, "teks", c["abu"]), 1)
+    return svg(462, s, f"{NAMA}. {TAGLINE}. {a}", 0, M)
+
+def tentang(c, baris, lebar=L, z=35, y=42, tinggi=50, bawah=70):
+    j, spasi = -.022, ukur(" ", z, "tebal", -.022)
     letak, x, k = [], 0, 0
     for i, kal in enumerate(baris):
         for kata in kal.split():
             l = ukur(kata, z, "tebal", j)
-            if x and x + l > L - 20:
+            if x and x + l > lebar - 20 * lebar / L:
                 x, k = 0, k + 1
             letak.append((kata, x, k, i)); x += l + spasi
-    s = "".join(pudar(teks(t, px, 42 + k * tinggi, z, "tebal", c["tinta"] if i == 0 else c["abu"], j), .7 + u * .045) for u, (t, px, k, i) in enumerate(letak))
-    return svg(112 + letak[-1][2] * tinggi, s, " ".join(baris))
+    s = "".join(pudar(teks(t, px, y + k * tinggi, z, "tebal", c["tinta"] if i == 0 else c["abu"], j), .7 + u * .045) for u, (t, px, k, i) in enumerate(letak))
+    return svg(y + letak[-1][2] * tinggi + bawah, s, " ".join(baris), 0, lebar)
+
+def tentang_hp(c, baris):
+    return tentang(c, baris, M, 35, 36, 48, 34)
 
 def proyek(c, no, nama, ket, link):
     tampil = pas(link.removeprefix("https://").removeprefix("www.").rstrip("/")[:80], 21, "teks", 270)
@@ -201,38 +229,72 @@ def proyek(c, no, nama, ket, link):
     s += f'<path d="M{L - 15} 55l13 -13m-11 0h11v11" fill="none" stroke="{c["merah"]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
     return svg(90, garis(c, 0 if no == 1 else K1) + pudar(s, 1.1 + no * .12), f"{nama}. {ket}")
 
-def aktivitas(c, d):
+def proyek_hp(c, no, nama, ket, link):
+    o = 52 if no == 1 else 0                   # baris pertama didahului judul
+    tampil = pas(link.removeprefix("https://").removeprefix("www.").rstrip("/")[:80], 23, "teks", M)
+    s = teks("Live projects", 0, 30, 25, "teks", c["abu"]) if no == 1 else ""
+    s += teks(pas(nama, 31, "tebal", M - 50, -.02), 0, o + 50, 31, "tebal", c["tinta"], -.02)
+    s += teks(pas(ket, 25, "teks", M), 0, o + 88, 25, "teks", c["abu"]) + teks(tampil, 0, o + 122, 23, "teks", c["tinta"])
+    s += f'<path d="M{M - 19} {o + 49}l17 -17m-14 0h14v14" fill="none" stroke="{c["merah"]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+    return svg(o + 146, turun(o, garis(c, 0, M)) + pudar(s, 1.1 + no * .12), f"{nama}. {ket}", 0, M)
+
+def statistik(d):
     m = d["minggu"]
-    baris = (((d["repo"], "public repos"), (sum(1 for i in m if i), "active weeks"), (max(m), "best week")),
-             ((d["baru"], "last 90 days"), (d["ramai"], "most active day"), (d["gabung"], "joined GitHub")))
-    s = garis(c) + pudar(teks("Activity", 0, 63, 21, "teks", c["abu"]), 1.1) + f'<g transform="translate(0 92)">{garis(c, K1)}</g>'
+    return (((d["repo"], "public repos"), (sum(1 for i in m if i), "active weeks"), (max(m), "best week")),
+            ((d["baru"], "last 90 days"), (d["ramai"], "most active day"), (d["gabung"], "joined GitHub")))
+
+def nilai(c, nama, x, y, v, a, z, zl, t):
+    """Satu statistik: angkanya berputar, lalu keterangannya muncul di sebelahnya."""
+    w = ukur(str(v), z, "judul", -.045)
+    return (jendela(nama, x - 6, y - 37 * z / 46, w + 10, 41 * z / 46, angka(str(v), x - 2, y, z, "judul", c["merah"] if a == "best week" else c["tinta"], -.045, t))
+            + pudar(teks(a, x + w + 10, y - 1, zl, "teks", c["abu"]), t + .35))
+
+def aktivitas(c, d, ada_tokoh):
+    baris = statistik(d)
+    s = ("" if ada_tokoh else garis(c)) + pudar(teks("Activity", 0, 63, 21, "teks", c["abu"]), 1.1) + f'<g transform="translate(0 92)">{garis(c, K1)}</g>'
     for i, isi in enumerate(baris):
         for j, (x, (v, a)) in enumerate(zip((K1, K2, K3), isi)):
-            y, w, t = 64 + i * 92, ukur(str(v), 46, "judul", -.045), 1.1 + i * .25 + j * .12
-            s += jendela(f"a{i}{j}", x - 6, y - 37, w + 10, 41, angka(str(v), x - 2, y, 46, "judul", c["merah"] if a == "best week" else c["tinta"], -.045, t))
-            s += pudar(teks(a, x + w + 10, y - 1, 21, "teks", c["abu"]), t + .35)
-    return svg(184, s, "GitHub activity")
+            s += nilai(c, f"a{i}{j}", x, 64 + i * 92, v, a, 46, 21, 1.1 + i * .25 + j * .12)
+    return svg(184, s, "GitHub activity", 16 if ada_tokoh else 0)     # garis atasnya sudah ada di gambar tokoh
+
+def aktivitas_hp(c, d, ada_tokoh):
+    s = ("" if ada_tokoh else garis(c, 0, M)) + pudar(teks("Activity", 0, 46, 25, "teks", c["abu"]), 1.1)
+    semua = [v for baris in statistik(d) for v in baris]
+    for i, (v, a) in enumerate(semua):         # dua kolom, tiga baris
+        k, b = i % 2, i // 2
+        if not k:
+            s += turun(68 + b * 88, garis(c, 0, M))
+        s += nilai(c, f"a{i}", k * 316, 130 + b * 88, v, a, 49, 25, 1.1 + b * .2 + k * .12)
+    return svg(342, s, "GitHub activity", 10 if ada_tokoh else 0, M)
 
 
 # ---------- tulis file ----------
 def main(d):
     ASET.mkdir(exist_ok=True)
     for f in ASET.glob("*.svg"):
-        f.unlink()
+        if not f.name.startswith("tokoh-"):        # gambar robot tidak dibuat di sini, jadi jangan dihapus
+            f.unlink()
     md = []
-    def tambah(nama, alt, buat, *isi, link=None):
+    def tambah(nama, alt, buat, buat_hp, *isi, link=None):
         for tema, c in TEMA.items():
             (ASET / f"{nama}-{tema}.svg").write_text(buat(c, *isi), encoding="utf-8")
-        g = (f'<picture><source media="(prefers-color-scheme: light)" srcset="./assets/{nama}-light.svg">'
+        (ASET / f"{nama}-hp.svg").write_text(buat_hp(WARNA_HP, *isi), encoding="utf-8")
+        tampilkan(nama, alt, link)
+    def tampilkan(nama, alt, link=None):
+        g = (f'<picture><source media="{LAYAR_KECIL}" srcset="./assets/{nama}-hp.svg">'
+             f'<source media="(prefers-color-scheme: light)" srcset="./assets/{nama}-light.svg">'
              f'<img src="./assets/{nama}-dark.svg" width="100%" alt="{escape(alt, quote=True)}"></picture>')
         md.append(f'<a href="{escape(link, quote=True)}">{g}</a>' if link else g)
     ab, pr = [b[:300] for b in baca("about.txt", 4)], baca_proyek()
-    tambah("banner", f"{NAMA}. {TAGLINE}", banner, d)
+    tambah("banner", f"{NAMA}. {TAGLINE}", banner, banner_hp, d)
     if ab:
-        tambah("about", " ".join(ab), tentang, ab)
+        tambah("about", " ".join(ab), tentang, tentang_hp, ab)
     for i, p in enumerate(pr, 1):
-        tambah(f"project-{i}", f"{p[0]}. {p[1]}", proyek, i, *p, link=p[2])
-    tambah("activity", "GitHub activity", aktivitas, d)
+        tambah(f"project-{i}", f"{p[0]}. {p[1]}", proyek, proyek_hp, i, *p, link=p[2])
+    ada_tokoh = all((ASET / f"tokoh-{t}.svg").exists() for t in (*TEMA, "hp"))
+    if ada_tokoh:
+        tampilkan("tokoh", "We don’t code, we prompt")
+    tambah("activity", "GitHub activity", aktivitas, aktivitas_hp, d, ada_tokoh)
     (SINI / "README.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(f"{d['total']} kontribusi, {len(pr)} proyek")
 
